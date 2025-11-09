@@ -174,13 +174,13 @@ class InternalMipmapManager {
 			throws IOException {
 		// find lowest offset to allow the mipmaps to be read
 		long pos = Long.MAX_VALUE;
-		for (int i = mipmap + 1; i < MIPMAP_MAX; i += 1) {
+		for (int i = mipmap; i < MIPMAP_MAX; i += 1) {
 			long newpos = chunkOffsets[i] & 0xFFFFFFFFL;
-			if (newpos < pos)
+			if (newpos < pos && newpos != 0)
 				pos = newpos;
 		}
 
-		src.flushBefore(pos);
+		src.flushBefore(Math.min(pos, src.getStreamPosition()));
 	}
 	
 	public void readObject(ImageInputStream in) throws IOException {

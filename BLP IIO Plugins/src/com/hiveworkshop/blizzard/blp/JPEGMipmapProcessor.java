@@ -36,6 +36,7 @@ import javax.imageio.stream.ImageOutputStream;
 import javax.imageio.stream.MemoryCacheImageInputStream;
 import javax.imageio.stream.MemoryCacheImageOutputStream;
 
+import com.hiveworkshop.blizzard.blp.test.GarbageWc3Jpeg;
 import com.hiveworkshop.lang.LocalizedFormatedString;
 
 /**
@@ -100,7 +101,7 @@ class JPEGMipmapProcessor extends MipmapProcessor {
 			throw new IllegalArgumentException("Unsupported alphaBits.");
 		final boolean hasAlpha = alphaBits == 8;
 		jpegBLPColorModel = new ComponentColorModel(
-				ColorSpace.getInstance(ColorSpace.CS_LINEAR_RGB), hasAlpha,
+				ColorSpace.getInstance(ColorSpace.CS_sRGB), hasAlpha,
 				false, hasAlpha ? Transparency.TRANSLUCENT
 						: Transparency.OPAQUE, DataBuffer.TYPE_BYTE);
 	}
@@ -286,30 +287,44 @@ class JPEGMipmapProcessor extends MipmapProcessor {
 				+ mmData.length);
 		System.arraycopy(mmData, 0, jpegBuffer, jpegHeader.length,
 				mmData.length);
+		
+		Raster srcRaster;
+		try {
+			// input buffered JPEG file
+			InputStream bis = new ByteArrayInputStream(jpegBuffer);
+			ImageInputStream iis = new MemoryCacheImageInputStream(bis);
+			jpegReader.setInput(iis, true, true);
 
-		// input buffered JPEG file
-		InputStream bis = new ByteArrayInputStream(jpegBuffer);
-		ImageInputStream iis = new MemoryCacheImageInputStream(bis);
-		jpegReader.setInput(iis, true, true);
-
-		// read source raster
-		jpegReader.addIIOReadWarningListener(new IIOReadWarningListener() {
-			@Override
-			public void warningOccurred(ImageReader source, String warning) {
-				handler.accept(new LocalizedFormatedString(
-						"com.hiveworkshop.text.blp", "JPEGWarning", warning));
+			// read source raster
+			jpegReader.addIIOReadWarningListener(new IIOReadWarningListener() {
+				@Override
+				public void warningOccurred(ImageReader source, String warning) {
+					handler.accept(new LocalizedFormatedString(
+							"com.hiveworkshop.text.blp", "JPEGWarning", warning));
+				}
+			});
+			ImageReadParam jpegParam = jpegReader.getDefaultReadParam();
+			jpegParam.setSourceBands(JPEG_BAND_ARRAY);
+			if (directRead) {
+				// optimizations to improve direct read mode performance
+				jpegParam.setSourceRegion(new Rectangle(width, height));
 			}
-		});
-		ImageReadParam jpegParam = jpegReader.getDefaultReadParam();
-		jpegParam.setSourceBands(JPEG_BAND_ARRAY);
-		if (directRead) {
-			// optimizations to improve direct read mode performance
-			jpegParam.setSourceRegion(new Rectangle(width, height));
-		}
-		Raster srcRaster = jpegReader.readRaster(0, jpegParam);
+			
+			srcRaster = jpegReader.readRaster(0, jpegParam);
 
+			// cleanup
+			iis.close();
+		} catch (IOException exc) {
+			// If this happens, it's a dumb WC3 blp probably, which probably has bad hacks in it.
+			// So we need to parse it with our own distinct JPEG parser than can implement
+			// workarounds for the badly implement WC3 stuff. (Sad! If you author textures like this,
+			// you are bad and sad!)
+
+			// input buffered JPEG file
+			srcRaster = GarbageWc3Jpeg.read(jpegBuffer);
+		}
+		
 		// cleanup
-		iis.close();
 		jpegReader.dispose();
 
 		// direct read shortcut
